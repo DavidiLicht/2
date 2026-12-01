@@ -51,7 +51,7 @@ class AudioTrimmer(context: Context) {
                 .addListener(object : Transformer.Listener {
                     override fun onTransformationCompleted(inputMediaItem: MediaItem) {
                         try {
-                            val safeTitle = title.replace(Regex("[\\\\/:*?\\"<>|]"), "_")
+                            val safeTitle = title.replace("/", "_").replace("\\", "_").replace(":", "_").replace("*", "_").replace("?", "_").replace("\"", "_").replace("<", "_").replace(">", "_").replace("|", "_")
                                 .trim().take(70).ifBlank { "קטע שמע" }
                             if (Build.VERSION.SDK_INT >= 29) {
                                 val values = ContentValues().apply {

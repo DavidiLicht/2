@@ -120,15 +120,15 @@ class MainActivity : Activity() {
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         header.addView(TextView(this).apply {
             text = "הטופ שבמוזיקה"
-            textSize = 25f
-            setTextColor(green)
+            textSize = 23f
+            setTextColor(white)
             typeface = Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(0, dp(48), 1f))
         header.addView(TextView(this).apply {
             text = "⋯"
             textSize = 27f
             gravity = Gravity.CENTER
-            setTextColor(green)
+            setTextColor(white)
             setOnClickListener { showAbout() }
         }, LinearLayout.LayoutParams(dp(42), dp(48)))
         header.addView(TextView(this).apply {
@@ -138,11 +138,11 @@ class MainActivity : Activity() {
         })
         root.addView(header)
         root.addView(TextView(this).apply {
-            text = "המוזיקה שלך. בדיוק כמו שאתה אוהב."
-            textSize = 22f
+            text = "הספרייה שלך"
+            textSize = 27f
             setTextColor(white)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(14), 0, dp(12))
+            setPadding(0, dp(18), 0, dp(12))
         })
 
         val search = EditText(this).apply {

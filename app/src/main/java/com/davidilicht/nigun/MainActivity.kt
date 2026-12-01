@@ -11,7 +11,13 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.media.MediaPlayer
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import android.content.ComponentName
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -27,7 +33,9 @@ data class Track(val id: Long, val title: String, val artist: String, val uri: U
 class MainActivity : Activity() {
     private val songs = mutableListOf<Track>()
     private val favorites = mutableSetOf<Long>()
-    private var player: MediaPlayer? = null
+    private var player: MediaController? = null
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var pendingTrack: Track? = null
     private var current = -1
     private var favoritesOnly = false
     private var query = ""
@@ -63,7 +71,37 @@ class MainActivity : Activity() {
         favorites.addAll(getSharedPreferences("nigun", MODE_PRIVATE).getStringSet("favorites", emptySet())!!.mapNotNull { it.toLongOrNull() })
         loadPlaylists()
         buildUi()
+        connectPlaybackService()
         requestMusicPermissionOrScan()
+    }
+
+    private fun connectPlaybackService() {
+        try {
+            val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
+            val future = MediaController.Builder(this, token).buildAsync()
+            controllerFuture = future
+            future.addListener({
+                try {
+                    player = future.get()
+                    player?.addListener(object : Player.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            if (playbackState == Player.STATE_ENDED) {
+                                val track = songs.getOrNull(current)
+                                if (repeatOne && track != null) {
+                                    player?.seekTo(0)
+                                    player?.play()
+                                } else moveTrack(1)
+                            }
+                        }
+                    })
+                    pendingTrack?.let { track -> pendingTrack = null; playTrack(track) }
+                } catch (_: Exception) {
+                    Toast.makeText(this, "שירות הניגון לא זמין כרגע", Toast.LENGTH_LONG).show()
+                }
+            }, androidx.core.content.ContextCompat.getMainExecutor(this))
+        } catch (_: Exception) {
+            Toast.makeText(this, "לא ניתן להפעיל את שירות הניגון", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun requestMusicPermissionOrScan() {
@@ -174,7 +212,7 @@ class MainActivity : Activity() {
             thumbTintList = android.content.res.ColorStateList.valueOf(green)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
-                    if (fromUser) try { player?.seekTo((player?.duration ?: 0) * value / 1000) } catch (_: Exception) {}
+                    if (fromUser) try { val duration = player?.duration?.takeIf { it > 0 } ?: 0L; player?.seekTo(duration * value / 1000) } catch (_: Exception) {}
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {}
@@ -301,22 +339,29 @@ class MainActivity : Activity() {
     }
 
     private fun playTrack(track: Track) {
+        val active = player
+        if (active == null) {
+            pendingTrack = track
+            Toast.makeText(this, "מתחבר לנגן…", Toast.LENGTH_SHORT).show()
+            return
+        }
         try {
-            player?.release()
             current = songs.indexOfFirst { it.id == track.id }
-            player = MediaPlayer().apply {
-                setDataSource(this@MainActivity, track.uri)
-                setOnCompletionListener { if (repeatOne) playTrack(track) else moveTrack(1) }
-                prepare()
-                start()
-            }
+            val metadata = MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artist)
+                .setDisplayTitle(track.title)
+                .build()
+            active.setMediaItem(MediaItem.Builder().setUri(track.uri).setMediaMetadata(metadata).build())
+            active.prepare()
+            active.play()
             handler.removeCallbacks(progressUpdater)
             handler.post(progressUpdater)
             nowTitle.text = track.title
             nowArtist.text = track.artist
             playButton.text = "Ⅱ"
             renderSongs()
-        } catch (error: Exception) {
+        } catch (_: Exception) {
             Toast.makeText(this, "לא ניתן לנגן את הקובץ הזה", Toast.LENGTH_SHORT).show()
         }
     }
@@ -324,20 +369,21 @@ class MainActivity : Activity() {
     private fun togglePlayback() {
         val active = player
         if (active == null) {
-            if (songs.isNotEmpty()) playTrack(songs[0])
-        } else {
-            try {
-                if (active.isPlaying) {
-                    active.pause()
-                    playButton.text = "▶"
-                } else {
-                    active.start()
-                    playButton.text = "Ⅱ"
-                }
-            } catch (_: IllegalStateException) {
-                player = null
+            if (songs.isNotEmpty()) playTrack(songs.getOrNull(current) ?: songs[0])
+            return
+        }
+        try {
+            if (active.isPlaying) {
+                active.pause()
                 playButton.text = "▶"
+            } else if (active.currentMediaItem != null) {
+                active.play()
+                playButton.text = "Ⅱ"
+            } else if (songs.isNotEmpty()) {
+                playTrack(songs.getOrNull(current) ?: songs[0])
             }
+        } catch (_: Exception) {
+            playButton.text = "▶"
         }
     }
 
@@ -426,15 +472,17 @@ class MainActivity : Activity() {
 
     private var sleepStopAt = 0L
     private val sleepStopper = Runnable {
-        try { if (player?.isPlaying == true) player?.pause() } catch (_: Exception) {}
+        try { player?.pause() } catch (_: Exception) {}
         Toast.makeText(this, "טיימר השינה הסתיים", Toast.LENGTH_SHORT).show()
     }
 
     private fun updateProgress() {
         val p = player ?: return
         try {
-            if (p.duration > 0 && !progressBar.isPressed) progressBar.progress = (p.currentPosition * 1000L / p.duration).toInt()
-            progressText.text = String.format(Locale.getDefault(), "%d:%02d / %d:%02d", p.currentPosition / 60000, (p.currentPosition / 1000) % 60, p.duration / 60000, (p.duration / 1000) % 60)
+            val duration = p.duration
+            val position = p.currentPosition
+            if (duration > 0 && !progressBar.isPressed) progressBar.progress = (position * 1000L / duration).toInt().coerceIn(0, 1000)
+            if (duration > 0) progressText.text = String.format(Locale.getDefault(), "%d:%02d / %d:%02d", position / 60000, (position / 1000) % 60, duration / 60000, (duration / 1000) % 60)
         } catch (_: Exception) {}
     }
 
@@ -447,7 +495,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacks(progressUpdater)
         handler.removeCallbacks(sleepStopper)
-        player?.release()
+        controllerFuture?.let { MediaController.releaseFuture(it) }
         player = null
         super.onDestroy()
     }

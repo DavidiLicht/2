@@ -52,10 +52,10 @@ class MainActivity : Activity() {
     private lateinit var nowArtist: TextView
     private lateinit var playButton: TextView
 
-    private val bg = Color.WHITE
-    private val panel = Color.rgb(255, 242, 230)
-    private val green = Color.rgb(255, 145, 55)
-    private val white = Color.rgb(48, 43, 39)
+    private val bg = Color.rgb(18, 18, 18)
+    private val panel = Color.rgb(36, 36, 36)
+    private val green = Color.rgb(30, 215, 96)
+    private val white = Color.rgb(245, 245, 245)
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun shape(color: Int) = GradientDrawable().apply {
         setColor(color)
@@ -118,7 +118,7 @@ class MainActivity : Activity() {
         }
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         header.addView(TextView(this).apply {
-            text = "♫  הטופ שבמוזיקה"
+            text = "הטופ שבמוזיקה"
             textSize = 25f
             setTextColor(green)
             typeface = Typeface.DEFAULT_BOLD
@@ -131,7 +131,7 @@ class MainActivity : Activity() {
             setOnClickListener { showAbout() }
         }, LinearLayout.LayoutParams(dp(42), dp(48)))
         header.addView(TextView(this).apply {
-            text = "● אופליין"
+            text = "●  אופליין"
             textSize = 11f
             setTextColor(green)
         })
@@ -145,8 +145,8 @@ class MainActivity : Activity() {
         })
 
         val search = EditText(this).apply {
-            hint = "חיפוש שיר או אמן"
-            setHintTextColor(Color.GRAY)
+            hint = "מה בא לך לשמוע? חפש שיר או אמן"
+            setHintTextColor(Color.rgb(160, 160, 160))
             setTextColor(white)
             textSize = 15f
             setSingleLine(true)
@@ -165,7 +165,7 @@ class MainActivity : Activity() {
         root.addView(search, LinearLayout.LayoutParams(-1, dp(48)))
 
         val tabs = LinearLayout(this).apply {
-            setPadding(0, dp(10), 0, dp(10))
+            setPadding(0, dp(12), 0, dp(12))
         }
         tabs.addView(tab("כל השירים") { favoritesOnly = false; activePlaylist = null; renderSongs() }, LinearLayout.LayoutParams(0, dp(42), 1f))
         tabs.addView(tab("♥ מועדפים") { favoritesOnly = true; activePlaylist = null; renderSongs() }, LinearLayout.LayoutParams(0, dp(42), 1f))
@@ -189,11 +189,11 @@ class MainActivity : Activity() {
             textSize = 27f
             gravity = Gravity.CENTER
             setTextColor(green)
-            background = shape(Color.rgb(45, 55, 68))
-        }, LinearLayout.LayoutParams(dp(46), dp(46)))
+            background = shape(Color.rgb(50, 50, 50))
+        }, LinearLayout.LayoutParams(dp(52), dp(52)))
         val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
         nowTitle = TextView(this).apply { text = "בחר שיר להפעלה"; setTextColor(white); textSize = 14f; typeface = Typeface.DEFAULT_BOLD; maxLines = 1 }
-        nowArtist = TextView(this).apply { text = "המוזיקה המקומית שלך"; setTextColor(Color.LTGRAY); textSize = 12f; maxLines = 1 }
+        nowArtist = TextView(this).apply { text = "המוזיקה המקומית שלך"; setTextColor(Color.rgb(170, 170, 170)); textSize = 12f; maxLines = 1 }
         labels.addView(nowTitle)
         labels.addView(nowArtist)
         now.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
@@ -228,7 +228,7 @@ class MainActivity : Activity() {
         controls.addView(control("⏭") { moveTrack(1) })
         controls.addView(control("↻") { repeatOne = !repeatOne; Toast.makeText(this@MainActivity, if (repeatOne) "חזרה על שיר פעילה" else "חזרה כבויה", Toast.LENGTH_SHORT).show() })
         dock.addView(controls)
-        root.addView(dock, LinearLayout.LayoutParams(-1, dp(150)))
+        root.addView(dock, LinearLayout.LayoutParams(-1, dp(158)))
         setContentView(root)
     }
 
@@ -323,7 +323,7 @@ class MainActivity : Activity() {
         visible.forEach { track ->
             val row = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(6), dp(9), dp(4), dp(9))
+                setPadding(dp(6), dp(11), dp(4), dp(11))
             }
             row.addView(ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
@@ -370,7 +370,7 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(dp(42), dp(46)))
             row.setOnClickListener { playTrack(track) }
             rows.addView(row)
-            rows.addView(View(this).apply { setBackgroundColor(Color.rgb(246, 235, 225)) }, LinearLayout.LayoutParams(-1, dp(1)))
+            rows.addView(View(this).apply { setBackgroundColor(Color.rgb(48, 48, 48)) }, LinearLayout.LayoutParams(-1, dp(1)))
         }
     }
 

@@ -131,11 +131,6 @@ class MainActivity : Activity() {
             setTextColor(white)
             setOnClickListener { showAbout() }
         }, LinearLayout.LayoutParams(dp(42), dp(48)))
-        header.addView(TextView(this).apply {
-            text = "●  אופליין"
-            textSize = 11f
-            setTextColor(green)
-        })
         root.addView(header)
         root.addView(TextView(this).apply {
             text = "הספרייה שלך"
@@ -185,13 +180,13 @@ class MainActivity : Activity() {
             background = shape(panel)
         }
         val now = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        now.addView(TextView(this).apply {
-            text = "♫"
-            textSize = 27f
-            gravity = Gravity.CENTER
-            setTextColor(green)
+        nowArtwork = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
             background = shape(Color.rgb(50, 50, 50))
-        }, LinearLayout.LayoutParams(dp(52), dp(52)))
+            setImageResource(android.R.drawable.ic_media_play)
+            contentDescription = "עטיפת השיר המתנגן"
+        }
+        now.addView(nowArtwork, LinearLayout.LayoutParams(dp(52), dp(52)))
         val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
         nowTitle = TextView(this).apply { text = "בחר שיר להפעלה"; setTextColor(white); textSize = 14f; typeface = Typeface.DEFAULT_BOLD; maxLines = 1 }
         nowArtist = TextView(this).apply { text = "המוזיקה המקומית שלך"; setTextColor(Color.rgb(170, 170, 170)); textSize = 12f; maxLines = 1 }
@@ -397,6 +392,12 @@ class MainActivity : Activity() {
             handler.post(progressUpdater)
             nowTitle.text = track.title
             nowArtist.text = track.artist
+            try {
+                if (track.albumId > 0) nowArtwork.setImageURI(artworkUri(track.albumId))
+                else nowArtwork.setImageResource(android.R.drawable.ic_media_play)
+            } catch (_: Exception) {
+                nowArtwork.setImageResource(android.R.drawable.ic_media_play)
+            }
             playButton.text = "Ⅱ"
             renderSongs()
         } catch (_: Exception) {
@@ -487,7 +488,7 @@ class MainActivity : Activity() {
     private fun showAbout() {
         AlertDialog.Builder(this)
             .setTitle("נבנה על ידי בחור טוב")
-            .setMessage("הטופ שבמוזיקה\\nנגן מוזיקה מקומי\\nגרסה 3.0.0")
+            .setMessage("הטופ שבמוזיקה\\nנגן מוזיקה מקומי\\nגרסה 4.0.0")
             .setPositiveButton("סגור", null)
             .setNeutralButton("טיימר שינה") { _, _ -> showSleepTimer() }
             .show()

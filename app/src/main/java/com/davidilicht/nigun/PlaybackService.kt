@@ -39,7 +39,7 @@ class PlaybackService : MediaSessionService() {
     fun equalizerPresetNames(): List<String> {
         return try {
             val eq = getEqualizer()
-            (0 until eq.numberOfPresets).map { eq.getPresetName(it.toShort()).toString() }
+            (0 until eq.numberOfPresets.toInt()).map { eq.getPresetName(it.toShort()).toString() }
         } catch (_: Exception) { emptyList() }
     }
 

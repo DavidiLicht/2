@@ -98,7 +98,7 @@ class MainActivity : Activity() {
                 } catch (_: Exception) {
                     Toast.makeText(this, "שירות הניגון לא זמין כרגע", Toast.LENGTH_LONG).show()
                 }
-            }, androidx.core.content.ContextCompat.getMainExecutor(this))
+            }, java.util.concurrent.Executor { command -> handler.post(command) })
         } catch (_: Exception) {
             Toast.makeText(this, "לא ניתן להפעיל את שירות הניגון", Toast.LENGTH_LONG).show()
         }

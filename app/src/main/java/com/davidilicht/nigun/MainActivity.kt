@@ -1,0 +1,312 @@
+package com.davidilicht.nigun
+
+import android.Manifest
+import android.app.Activity
+import android.content.ContentUris
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.media.MediaPlayer
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.MediaStore
+import android.view.Gravity
+import android.view.View
+import android.widget.*
+import android.text.*
+import java.util.Locale
+
+data class Track(val id: Long, val title: String, val artist: String, val uri: Uri, val duration: Long)
+
+class MainActivity : Activity() {
+    private val songs = mutableListOf<Track>()
+    private val favorites = mutableSetOf<Long>()
+    private var player: MediaPlayer? = null
+    private var current = -1
+    private var favoritesOnly = false
+    private var query = ""
+    private lateinit var rows: LinearLayout
+    private lateinit var nowTitle: TextView
+    private lateinit var nowArtist: TextView
+    private lateinit var playButton: TextView
+
+    private val bg = Color.rgb(13, 16, 22)
+    private val panel = Color.rgb(28, 34, 44)
+    private val green = Color.rgb(30, 215, 96)
+    private val white = Color.rgb(245, 247, 250)
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+    private fun shape(color: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(16).toFloat()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        favorites.addAll(getSharedPreferences("nigun", MODE_PRIVATE).getStringSet("favorites", emptySet())!!.mapNotNull { it.toLongOrNull() })
+        buildUi()
+        requestMusicPermissionOrScan()
+    }
+
+    private fun requestMusicPermissionOrScan() {
+        val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+        if (Build.VERSION.SDK_INT < 23 || checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) scanLibrary()
+        else requestPermissions(arrayOf(permission), 8)
+    }
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(15), dp(18), dp(10))
+            setBackgroundColor(bg)
+        }
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(TextView(this).apply {
+            text = "♫  NIGUN"
+            textSize = 28f
+            setTextColor(green)
+            typeface = Typeface.DEFAULT_BOLD
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        header.addView(TextView(this).apply {
+            text = "● OFFLINE"
+            textSize = 11f
+            setTextColor(green)
+        })
+        root.addView(header)
+        root.addView(TextView(this).apply {
+            text = "המוזיקה שלך. בכל מקום."
+            textSize = 22f
+            setTextColor(white)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(14), 0, dp(12))
+        })
+
+        val search = EditText(this).apply {
+            hint = "חיפוש שיר או אמן"
+            setHintTextColor(Color.GRAY)
+            setTextColor(white)
+            textSize = 15f
+            singleLine = true
+            setPadding(dp(14), 0, dp(14), 0)
+            background = shape(panel)
+            textDirection = View.TEXT_DIRECTION_RTL
+        }
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                query = s.toString()
+                renderSongs()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        root.addView(search, LinearLayout.LayoutParams(-1, dp(48)))
+
+        val tabs = LinearLayout(this).apply {
+            setPadding(0, dp(10), 0, dp(10))
+        }
+        tabs.addView(tab("כל השירים") { favoritesOnly = false; renderSongs() }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        tabs.addView(tab("♥  מועדפים") { favoritesOnly = true; renderSongs() }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        tabs.addView(tab("↻") { scanLibrary() }, LinearLayout.LayoutParams(dp(48), dp(42)))
+        root.addView(tabs)
+
+        val scroll = ScrollView(this)
+        rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(rows)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val dock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), dp(10), dp(13), dp(8))
+            background = shape(panel)
+        }
+        val now = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        now.addView(TextView(this).apply {
+            text = "♫"
+            textSize = 27f
+            gravity = Gravity.CENTER
+            setTextColor(green)
+            background = shape(Color.rgb(45, 55, 68))
+        }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
+        nowTitle = TextView(this).apply { text = "בחר שיר להפעלה"; setTextColor(white); textSize = 14f; typeface = Typeface.DEFAULT_BOLD; maxLines = 1 }
+        nowArtist = TextView(this).apply { text = "המוזיקה המקומית שלך"; setTextColor(Color.LTGRAY); textSize = 12f; maxLines = 1 }
+        labels.addView(nowTitle)
+        labels.addView(nowArtist)
+        now.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+        playButton = TextView(this).apply {
+            text = "▶"
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setTextColor(green)
+            setOnClickListener { togglePlayback() }
+        }
+        now.addView(playButton, LinearLayout.LayoutParams(dp(48), dp(46)))
+        dock.addView(now)
+
+        val controls = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        controls.addView(control("⏮") { moveTrack(-1) })
+        controls.addView(control("⏭") { moveTrack(1) })
+        dock.addView(controls)
+        root.addView(dock, LinearLayout.LayoutParams(-1, dp(110)))
+        setContentView(root)
+    }
+
+    private fun tab(label: String, action: () -> Unit) = TextView(this).apply {
+        text = label
+        gravity = Gravity.CENTER
+        textSize = 13f
+        setTextColor(white)
+        background = shape(panel)
+        setOnClickListener { action() }
+    }
+
+    private fun control(label: String, action: () -> Unit) = TextView(this).apply {
+        text = label
+        textSize = 21f
+        setTextColor(white)
+        gravity = Gravity.CENTER
+        setPadding(dp(22), 0, dp(22), 0)
+        setOnClickListener { action() }
+    }
+
+    private fun scanLibrary() {
+        songs.clear()
+        val collection = if (Build.VERSION.SDK_INT >= 29) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL) else MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val columns = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DURATION)
+        contentResolver.query(collection, columns, MediaStore.Audio.Media.IS_MUSIC + " != 0", null, MediaStore.Audio.Media.TITLE + " COLLATE NOCASE")?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(0)
+                songs.add(Track(
+                    id,
+                    cursor.getString(1)?.takeIf { it.isNotBlank() } ?: "ללא שם",
+                    cursor.getString(2)?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "אמן לא ידוע",
+                    ContentUris.withAppendedId(collection, id),
+                    cursor.getLong(3)
+                ))
+            }
+        }
+        renderSongs()
+    }
+
+    private fun renderSongs() {
+        if (!::rows.isInitialized) return
+        rows.removeAllViews()
+        val visible = songs.filter {
+            (!favoritesOnly || favorites.contains(it.id)) &&
+                (query.isBlank() || (it.title + " " + it.artist).contains(query, ignoreCase = true))
+        }
+        if (visible.isEmpty()) {
+            rows.addView(TextView(this).apply {
+                text = if (songs.isEmpty()) "לא נמצאו שירים במכשיר.\nהוסף קובצי מוזיקה ולחץ על ↻." else "לא נמצאו תוצאות"
+                setTextColor(Color.LTGRAY)
+                gravity = Gravity.CENTER
+                textSize = 15f
+                setPadding(0, dp(45), 0, dp(45))
+            })
+            return
+        }
+        visible.forEach { track ->
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(6), dp(9), dp(4), dp(9))
+            }
+            row.addView(TextView(this).apply {
+                text = "♫"
+                textSize = 22f
+                gravity = Gravity.CENTER
+                setTextColor(green)
+                background = shape(Color.rgb(42, 51, 63))
+            }, LinearLayout.LayoutParams(dp(46), dp(46)))
+            val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
+            labels.addView(TextView(this).apply {
+                text = track.title
+                setTextColor(if (songs.getOrNull(current)?.id == track.id) green else white)
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+            })
+            labels.addView(TextView(this).apply {
+                text = track.artist + "  •  " + String.format(Locale.getDefault(), "%d:%02d", track.duration / 60000, (track.duration / 1000) % 60)
+                setTextColor(Color.LTGRAY)
+                textSize = 12f
+                maxLines = 1
+            })
+            row.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(TextView(this).apply {
+                text = if (favorites.contains(track.id)) "♥" else "♡"
+                textSize = 23f
+                gravity = Gravity.CENTER
+                setTextColor(if (favorites.contains(track.id)) green else Color.LTGRAY)
+                setOnClickListener {
+                    if (!favorites.add(track.id)) favorites.remove(track.id)
+                    getSharedPreferences("nigun", MODE_PRIVATE).edit()
+                        .putStringSet("favorites", favorites.map { it.toString() }.toSet()).apply()
+                    renderSongs()
+                }
+            }, LinearLayout.LayoutParams(dp(42), dp(46)))
+            row.setOnClickListener { playTrack(track) }
+            rows.addView(row)
+            rows.addView(View(this).apply { setBackgroundColor(Color.rgb(42, 47, 56)) }, LinearLayout.LayoutParams(-1, dp(1)))
+        }
+    }
+
+    private fun playTrack(track: Track) {
+        try {
+            player?.release()
+            current = songs.indexOfFirst { it.id == track.id }
+            player = MediaPlayer().apply {
+                setDataSource(this@MainActivity, track.uri)
+                setOnCompletionListener { moveTrack(1) }
+                prepare()
+                start()
+            }
+            nowTitle.text = track.title
+            nowArtist.text = track.artist
+            playButton.text = "Ⅱ"
+            renderSongs()
+        } catch (error: Exception) {
+            Toast.makeText(this, "לא ניתן לנגן את הקובץ הזה", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun togglePlayback() {
+        val active = player
+        if (active == null) {
+            if (songs.isNotEmpty()) playTrack(songs[0])
+        } else {
+            try {
+                if (active.isPlaying) {
+                    active.pause()
+                    playButton.text = "▶"
+                } else {
+                    active.start()
+                    playButton.text = "Ⅱ"
+                }
+            } catch (_: IllegalStateException) {
+                player = null
+                playButton.text = "▶"
+            }
+        }
+    }
+
+    private fun moveTrack(direction: Int) {
+        if (songs.isEmpty()) return
+        val next = if (current < 0) 0 else (current + direction + songs.size) % songs.size
+        playTrack(songs[next])
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 8 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) scanLibrary()
+        else Toast.makeText(this, "כדי להציג את השירים צריך לאשר גישה למוזיקה", Toast.LENGTH_LONG).show()
+    }
+
+    override fun onDestroy() {
+        player?.release()
+        player = null
+        super.onDestroy()
+    }
+}

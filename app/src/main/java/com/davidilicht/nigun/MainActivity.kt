@@ -51,6 +51,7 @@ class MainActivity : Activity() {
     private lateinit var nowTitle: TextView
     private lateinit var nowArtist: TextView
     private lateinit var playButton: TextView
+    private lateinit var nowArtwork: ImageView
 
     private val bg = Color.rgb(18, 18, 18)
     private val panel = Color.rgb(36, 36, 36)
@@ -66,7 +67,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = bg
         window.navigationBarColor = bg
-        if (Build.VERSION.SDK_INT >= 21) window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        if (Build.VERSION.SDK_INT >= 21) window.decorView.systemUiVisibility = 0
         window.navigationBarColor = bg
         favorites.addAll(getSharedPreferences("nigun", MODE_PRIVATE).getStringSet("favorites", emptySet()).orEmpty().mapNotNull { it.toLongOrNull() })
         loadPlaylists()

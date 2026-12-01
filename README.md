@@ -1,19 +1,24 @@
-# NIGUN 🎵
+# NIGUN 🎵 — Version 2.0
 
-A Hebrew RTL, offline-first Android music player for audio files already stored on the device.
+נגן מוזיקה מקומי בעברית, עם ממשק RTL ועבודה ללא חיבור לאינטרנט.
 
-## Current features
-- Scans local audio using Android MediaStore.
-- Search by song title or artist.
-- Play, pause, previous and next.
-- Favorites are saved between sessions.
-- Refresh library.
-- No Internet permission and no streaming/backend.
+## יכולות בגרסה הנוכחית
+- סריקת ספריית המוזיקה במכשיר באמצעות MediaStore.
+- חיפוש לפי שם שיר ואמן.
+- ניגון, השהיה, דילוג קדימה ואחורה.
+- מועדפים שנשמרים בין הפעלות.
+- יצירת פלייליסטים אישיים והוספת שירים אליהם.
+- בחירת פלייליסט והצגת השירים שבו.
+- ערבוב שירים (Shuffle) וחזרה על שיר (Repeat One).
+- סרגל התקדמות וקפיצה לנקודה בשיר.
+- ממשק כהה בעברית.
+- ללא הרשאת אינטרנט וללא הזרמת מוזיקה.
 
-## Build
-Requires JDK 17, Android SDK Platform 35 and Gradle 8.9.
-Run: `gradle assembleDebug`
+## בנייה
+JDK 17, Android SDK Platform 35, Gradle 8.9.
+`gradle assembleDebug`
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`
+הקובץ נוצר ב-`app/build/outputs/apk/debug/app-debug.apk`.
 
-This is an initial MVP. Background playback/notification controls, playlists, album artwork and advanced queue management are not implemented yet.
+## מה עדיין לא כלול
+השמעה ברקע עם MediaSession/התראות מסך נעילה, עטיפות אלבומים, אקולייזר וסנכרון בין מכשירים. אלה שלבים נפרדים להמשך הפיתוח.

@@ -2,6 +2,9 @@ package com.davidilicht.nigun
 
 import android.Manifest
 import android.app.Activity
+import android.os.Handler
+import android.os.Looper
+import android.widget.SeekBar
 import android.app.AlertDialog
 import android.content.ContentUris
 import android.content.pm.PackageManager
@@ -30,6 +33,12 @@ class MainActivity : Activity() {
     private var query = ""
     private val playlists = linkedMapOf<String, MutableSet<Long>>()
     private var activePlaylist: String? = null
+    private var shuffle = false
+    private var repeatOne = false
+    private lateinit var progressBar: SeekBar
+    private lateinit var progressText: TextView
+    private val handler = Handler(Looper.getMainLooper())
+    private val progressUpdater = object : Runnable { override fun run() { updateProgress(); handler.postDelayed(this, 500) } }
     private lateinit var rows: LinearLayout
     private lateinit var nowTitle: TextView
     private lateinit var nowArtist: TextView
@@ -150,12 +159,28 @@ class MainActivity : Activity() {
         }
         now.addView(playButton, LinearLayout.LayoutParams(dp(48), dp(46)))
         dock.addView(now)
-
+        progressBar = SeekBar(this).apply {
+            max = 1000
+            progressTintList = android.content.res.ColorStateList.valueOf(green)
+            thumbTintList = android.content.res.ColorStateList.valueOf(green)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                    if (fromUser) try { player?.seekTo((player?.duration ?: 0) * value / 1000) } catch (_: Exception) {}
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        dock.addView(progressBar, LinearLayout.LayoutParams(-1, dp(22)))
+        progressText = TextView(this).apply { textSize = 10f; setTextColor(Color.LTGRAY) }
+        dock.addView(progressText)
         val controls = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        controls.addView(control("⇄") { shuffle = !shuffle; Toast.makeText(this@MainActivity, if (shuffle) "ערבוב פעיל" else "ערבוב כבוי", Toast.LENGTH_SHORT).show() })
         controls.addView(control("⏮") { moveTrack(-1) })
         controls.addView(control("⏭") { moveTrack(1) })
+        controls.addView(control("↻") { repeatOne = !repeatOne; Toast.makeText(this@MainActivity, if (repeatOne) "חזרה על שיר פעילה" else "חזרה כבויה", Toast.LENGTH_SHORT).show() })
         dock.addView(controls)
-        root.addView(dock, LinearLayout.LayoutParams(-1, dp(110)))
+        root.addView(dock, LinearLayout.LayoutParams(-1, dp(150)))
         setContentView(root)
     }
 
@@ -272,10 +297,12 @@ class MainActivity : Activity() {
             current = songs.indexOfFirst { it.id == track.id }
             player = MediaPlayer().apply {
                 setDataSource(this@MainActivity, track.uri)
-                setOnCompletionListener { moveTrack(1) }
+                setOnCompletionListener { if (repeatOne) playTrack(track) else moveTrack(1) }
                 prepare()
                 start()
             }
+            handler.removeCallbacks(progressUpdater)
+            handler.post(progressUpdater)
             nowTitle.text = track.title
             nowArtist.text = track.artist
             playButton.text = "Ⅱ"
@@ -307,7 +334,7 @@ class MainActivity : Activity() {
 
     private fun moveTrack(direction: Int) {
         if (songs.isEmpty()) return
-        val next = if (current < 0) 0 else (current + direction + songs.size) % songs.size
+        val next = if (current < 0) 0 else if (shuffle && songs.size > 1) songs.indices.filter { it != current }.random() else (current + direction + songs.size) % songs.size
         playTrack(songs[next])
     }
 
@@ -364,6 +391,14 @@ class MainActivity : Activity() {
         }.setNegativeButton("ביטול", null).show()
     }
 
+    private fun updateProgress() {
+        val p = player ?: return
+        try {
+            if (p.duration > 0 && !progressBar.isPressed) progressBar.progress = (p.currentPosition * 1000L / p.duration).toInt()
+            progressText.text = String.format(Locale.getDefault(), "%d:%02d / %d:%02d", p.currentPosition / 60000, (p.currentPosition / 1000) % 60, p.duration / 60000, (p.duration / 1000) % 60)
+        } catch (_: Exception) {}
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 8 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) scanLibrary()
@@ -371,6 +406,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(progressUpdater)
         player?.release()
         player = null
         super.onDestroy()

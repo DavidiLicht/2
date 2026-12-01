@@ -68,7 +68,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = bg
         if (Build.VERSION.SDK_INT >= 21) window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         window.navigationBarColor = bg
-        favorites.addAll(getSharedPreferences("nigun", MODE_PRIVATE).getStringSet("favorites", emptySet())!!.mapNotNull { it.toLongOrNull() })
+        favorites.addAll(getSharedPreferences("nigun", MODE_PRIVATE).getStringSet("favorites", emptySet()).orEmpty().mapNotNull { it.toLongOrNull() })
         loadPlaylists()
         buildUi()
         connectPlaybackService()
@@ -280,18 +280,24 @@ class MainActivity : Activity() {
         songs.clear()
         val collection = if (Build.VERSION.SDK_INT >= 29) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL) else MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val columns = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.ALBUM_ID)
-        contentResolver.query(collection, columns, MediaStore.Audio.Media.IS_MUSIC + " != 0", null, MediaStore.Audio.Media.TITLE + " COLLATE NOCASE")?.use { cursor ->
-            while (cursor.moveToNext()) {
-                val id = cursor.getLong(0)
-                songs.add(Track(
-                    id,
-                    cursor.getString(1)?.takeIf { it.isNotBlank() } ?: "ללא שם",
-                    cursor.getString(2)?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "אמן לא ידוע",
-                    ContentUris.withAppendedId(collection, id),
-                    cursor.getLong(3),
-                    cursor.getLong(4)
-                ))
+        try {
+            contentResolver.query(collection, columns, MediaStore.Audio.Media.IS_MUSIC + " != 0", null, MediaStore.Audio.Media.TITLE + " COLLATE NOCASE")?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(0)
+                    songs.add(Track(
+                        id,
+                        cursor.getString(1)?.takeIf { it.isNotBlank() } ?: "ללא שם",
+                        cursor.getString(2)?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "אמן לא ידוע",
+                        ContentUris.withAppendedId(collection, id),
+                        cursor.getLong(3),
+                        cursor.getLong(4)
+                    ))
+                }
             }
+        } catch (_: SecurityException) {
+            Toast.makeText(this, "אין הרשאה לסרוק את ספריית המוזיקה", Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "לא הצלחנו לקרוא את קובצי המוזיקה", Toast.LENGTH_LONG).show()
         }
         renderSongs()
     }
@@ -319,12 +325,14 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(6), dp(9), dp(4), dp(9))
             }
-            row.addView(TextView(this).apply {
-                text = "♫"
-                textSize = 22f
-                gravity = Gravity.CENTER
-                setTextColor(green)
-                background = shape(Color.rgb(42, 51, 63))
+            row.addView(ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = shape(panel)
+                setImageResource(android.R.drawable.ic_media_play)
+                if (track.albumId > 0) {
+                    try { setImageURI(artworkUri(track.albumId)) } catch (_: Exception) {}
+                }
+                contentDescription = "עטיפת ${track.title}"
             }, LinearLayout.LayoutParams(dp(46), dp(46)))
             val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
             labels.addView(TextView(this).apply {

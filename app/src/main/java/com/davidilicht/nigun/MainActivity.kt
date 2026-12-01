@@ -28,7 +28,7 @@ import android.widget.*
 import android.text.*
 import java.util.Locale
 
-data class Track(val id: Long, val title: String, val artist: String, val uri: Uri, val duration: Long, val albumId: Long)
+data class Track(val id: Long, val title: String, val artist: String, val album: String, val uri: Uri, val duration: Long, val albumId: Long)
 
 class MainActivity : Activity() {
     private val songs = mutableListOf<Track>()
@@ -38,6 +38,10 @@ class MainActivity : Activity() {
     private var pendingTrack: Track? = null
     private var current = -1
     private var favoritesOnly = false
+    private var recentOnly = false
+    private var sortMode = "title"
+    private val recentTracks = mutableListOf<Long>()
+    private var isTrimPreview = false
     private var query = ""
     private val playlists = linkedMapOf<String, MutableSet<Long>>()
     private var activePlaylist: String? = null
@@ -71,6 +75,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = bg
         favorites.addAll(getSharedPreferences("nigun", MODE_PRIVATE).getStringSet("favorites", emptySet()).orEmpty().mapNotNull { it.toLongOrNull() })
         loadPlaylists()
+        loadRecentTracks()
         buildUi()
         connectPlaybackService()
         requestMusicPermissionOrScan()
@@ -87,11 +92,17 @@ class MainActivity : Activity() {
                     player?.addListener(object : Player.Listener {
                         override fun onPlaybackStateChanged(playbackState: Int) {
                             if (playbackState == Player.STATE_ENDED) {
-                                val track = songs.getOrNull(current)
-                                if (repeatOne && track != null) {
-                                    player?.seekTo(0)
-                                    player?.play()
-                                } else moveTrack(1)
+                                if (isTrimPreview) {
+                                    isTrimPreview = false
+                                    player?.pause()
+                                    playButton.text = "▶"
+                                } else {
+                                    val track = songs.getOrNull(current)
+                                    if (repeatOne && track != null) {
+                                        player?.seekTo(0)
+                                        player?.play()
+                                    } else moveTrack(1)
+                                }
                             }
                         }
                     })
@@ -163,9 +174,11 @@ class MainActivity : Activity() {
         val tabs = LinearLayout(this).apply {
             setPadding(0, dp(12), 0, dp(12))
         }
-        tabs.addView(tab("כל השירים") { favoritesOnly = false; activePlaylist = null; renderSongs() }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        tabs.addView(tab("♥ מועדפים") { favoritesOnly = true; activePlaylist = null; renderSongs() }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        tabs.addView(tab("♫ רשימות") { showPlaylists() }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        tabs.addView(tab("הכול") { favoritesOnly = false; recentOnly = false; activePlaylist = null; renderSongs() }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        tabs.addView(tab("♥ מועדפים") { favoritesOnly = true; recentOnly = false; activePlaylist = null; renderSongs() }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        tabs.addView(tab("◷ אחרונים") { favoritesOnly = false; recentOnly = true; activePlaylist = null; renderSongs() }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        tabs.addView(tab("♫") { showPlaylists() }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        tabs.addView(tab("⇅") { showSortOptions() }, LinearLayout.LayoutParams(dp(42), dp(42)))
         tabs.addView(tab("↻") { scanLibrary() }, LinearLayout.LayoutParams(dp(42), dp(42)))
         root.addView(tabs)
 
@@ -202,6 +215,7 @@ class MainActivity : Activity() {
         }
         now.addView(playButton, LinearLayout.LayoutParams(dp(48), dp(46)))
         dock.addView(now)
+        now.setOnClickListener { showFullPlayer() }
         progressBar = SeekBar(this).apply {
             max = 1000
             progressTintList = android.content.res.ColorStateList.valueOf(green)
@@ -275,7 +289,7 @@ class MainActivity : Activity() {
     private fun scanLibrary() {
         songs.clear()
         val collection = if (Build.VERSION.SDK_INT >= 29) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL) else MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        val columns = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.ALBUM_ID)
+        val columns = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.ALBUM_ID)
         try {
             contentResolver.query(collection, columns, MediaStore.Audio.Media.IS_MUSIC + " != 0", null, MediaStore.Audio.Media.TITLE + " COLLATE NOCASE")?.use { cursor ->
                 while (cursor.moveToNext()) {
@@ -284,9 +298,10 @@ class MainActivity : Activity() {
                         id,
                         cursor.getString(1)?.takeIf { it.isNotBlank() } ?: "ללא שם",
                         cursor.getString(2)?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "אמן לא ידוע",
+                        cursor.getString(3)?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "אלבום לא ידוע",
                         ContentUris.withAppendedId(collection, id),
-                        cursor.getLong(3),
-                        cursor.getLong(4)
+                        cursor.getLong(4),
+                        cursor.getLong(5)
                     ))
                 }
             }
@@ -303,8 +318,16 @@ class MainActivity : Activity() {
         rows.removeAllViews()
         val visible = songs.filter {
             (!favoritesOnly || favorites.contains(it.id)) &&
+                (!recentOnly || recentTracks.contains(it.id)) &&
                 (activePlaylist == null || playlists[activePlaylist]?.contains(it.id) == true) &&
-                (query.isBlank() || (it.title + " " + it.artist).contains(query, ignoreCase = true))
+                (query.isBlank() || (it.title + " " + it.artist + " " + it.album).contains(query, ignoreCase = true))
+        }.let { list ->
+            when (sortMode) {
+                "artist" -> list.sortedBy { it.artist.lowercase(Locale.ROOT) }
+                "album" -> list.sortedBy { it.album.lowercase(Locale.ROOT) }
+                "duration" -> list.sortedByDescending { it.duration }
+                else -> list.sortedBy { it.title.lowercase(Locale.ROOT) }
+            }
         }
         if (visible.isEmpty()) {
             rows.addView(TextView(this).apply {
@@ -339,12 +362,19 @@ class MainActivity : Activity() {
                 maxLines = 1
             })
             labels.addView(TextView(this).apply {
-                text = track.artist + "  •  " + String.format(Locale.getDefault(), "%d:%02d", track.duration / 60000, (track.duration / 1000) % 60)
+                text = track.artist + "  •  " + track.album + "  •  " + String.format(Locale.getDefault(), "%d:%02d", track.duration / 60000, (track.duration / 1000) % 60)
                 setTextColor(Color.LTGRAY)
                 textSize = 12f
                 maxLines = 1
             })
             row.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(TextView(this).apply {
+                text = "⋮"
+                textSize = 21f
+                gravity = Gravity.CENTER
+                setTextColor(Color.LTGRAY)
+                setOnClickListener { showTrackActions(track) }
+            }, LinearLayout.LayoutParams(dp(34), dp(46)))
             row.addView(TextView(this).apply {
                 text = "＋"
                 textSize = 20f
@@ -379,6 +409,8 @@ class MainActivity : Activity() {
         }
         try {
             current = songs.indexOfFirst { it.id == track.id }
+            isTrimPreview = false
+            rememberRecent(track.id)
             val metadata = MediaMetadata.Builder()
                 .setTitle(track.title)
                 .setArtist(track.artist)
@@ -448,6 +480,31 @@ class MainActivity : Activity() {
         getSharedPreferences("nigun", MODE_PRIVATE).edit().putString("playlists_json", json.toString()).apply()
     }
 
+    private fun loadRecentTracks() {
+        try {
+            val raw = getSharedPreferences("nigun", MODE_PRIVATE).getString("recent_json", "[]") ?: "[]"
+            val array = org.json.JSONArray(raw)
+            for (i in 0 until array.length()) recentTracks.add(array.optLong(i))
+        } catch (_: Exception) { recentTracks.clear() }
+    }
+
+    private fun rememberRecent(id: Long) {
+        recentTracks.remove(id)
+        recentTracks.add(0, id)
+        while (recentTracks.size > 50) recentTracks.removeAt(recentTracks.lastIndex)
+        getSharedPreferences("nigun", MODE_PRIVATE).edit()
+            .putString("recent_json", org.json.JSONArray(recentTracks).toString()).apply()
+    }
+
+    private fun showSortOptions() {
+        val labels = arrayOf("שם השיר", "אמן", "אלבום", "משך – מהארוך לקצר")
+        AlertDialog.Builder(this).setTitle("מיון הספרייה").setSingleChoiceItems(labels, when (sortMode) { "artist" -> 1; "album" -> 2; "duration" -> 3; else -> 0 }) { dialog, which ->
+            sortMode = arrayOf("title", "artist", "album", "duration")[which]
+            renderSongs()
+            dialog.dismiss()
+        }.setNegativeButton("סגור", null).show()
+    }
+
     private fun showPlaylists() {
         val names = playlists.keys.toList()
         val choices = (listOf("＋ יצירת רשימה חדשה", "כל השירים") + names).toTypedArray()
@@ -484,6 +541,142 @@ class MainActivity : Activity() {
             Toast.makeText(this, "נוסף ל־${names[which]}", Toast.LENGTH_SHORT).show()
         }.setNegativeButton("ביטול", null).show()
     }
+
+    private fun showTrackActions(track: Track) {
+        AlertDialog.Builder(this).setTitle(track.title)
+            .setItems(arrayOf("✂ חיתוך וייצוא קטע", "הוסף לרשימת השמעה", "הפעל")) { _, which ->
+                when (which) {
+                    0 -> showTrimDialog(track)
+                    1 -> addTrackToPlaylist(track)
+                    2 -> playTrack(track)
+                }
+            }.setNegativeButton("סגור", null).show()
+    }
+
+    private fun showTrimDialog(track: Track) {
+        if (track.duration < 2000L) {
+            Toast.makeText(this, "השיר קצר מדי לחיתוך", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(12), dp(22), dp(8))
+        }
+        val startLabel = TextView(this).apply { setTextColor(white); textSize = 14f }
+        val startBar = SeekBar(this).apply { max = 1000; progress = 0; progressTintList = android.content.res.ColorStateList.valueOf(green); thumbTintList = android.content.res.ColorStateList.valueOf(green) }
+        val endLabel = TextView(this).apply { setTextColor(white); textSize = 14f }
+        val endBar = SeekBar(this).apply { max = 1000; progress = 1000; progressTintList = android.content.res.ColorStateList.valueOf(green); thumbTintList = android.content.res.ColorStateList.valueOf(green) }
+        fun time(ms: Long) = String.format(Locale.getDefault(), "%d:%02d", ms / 60000, (ms / 1000) % 60)
+        fun refresh() {
+            val start = track.duration * startBar.progress / 1000L
+            val end = track.duration * endBar.progress / 1000L
+            startLabel.text = "התחלה: ${time(start)}"
+            endLabel.text = "סיום: ${time(end)}"
+        }
+        startBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) { if (progress >= endBar.progress - 1) startBar.progress = (endBar.progress - 2).coerceAtLeast(0); refresh() }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        endBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) { if (progress <= startBar.progress + 1) endBar.progress = (startBar.progress + 2).coerceAtMost(1000); refresh() }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        refresh()
+        content.addView(TextView(this).apply { text = "בחר את תחילת הקטע וסופו. השיר המקורי נשאר ללא שינוי."; setTextColor(Color.LTGRAY); textSize = 13f })
+        content.addView(startLabel)
+        content.addView(startBar)
+        content.addView(endLabel)
+        content.addView(endBar)
+        AlertDialog.Builder(this).setTitle("✂ חיתוך שיר").setView(content)
+            .setNeutralButton("תצוגה מקדימה") { _, _ ->
+                val startMs = track.duration * startBar.progress / 1000L
+                val endMs = track.duration * endBar.progress / 1000L
+                previewTrim(track, startMs, endMs)
+            }
+            .setPositiveButton("ייצוא קטע") { _, _ ->
+                val startMs = track.duration * startBar.progress / 1000L
+                val endMs = track.duration * endBar.progress / 1000L
+                Toast.makeText(this, "מעבד את הקטע…", Toast.LENGTH_SHORT).show()
+                AudioTrimmer(this).export(track.uri, startMs, endMs, track.title + " - קטע",
+                    onComplete = { message -> Toast.makeText(this, message, Toast.LENGTH_LONG).show(); scanLibrary() },
+                    onError = { message -> Toast.makeText(this, "החיתוך נכשל: $message", Toast.LENGTH_LONG).show() })
+            }
+            .setNegativeButton("ביטול", null).show()
+    }
+
+    private fun previewTrim(track: Track, startMs: Long, endMs: Long) {
+        val active = player
+        if (active == null || endMs <= startMs) {
+            Toast.makeText(this, "הנגן עדיין לא מוכן", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            current = songs.indexOfFirst { it.id == track.id }
+            isTrimPreview = true
+            active.setMediaItem(MediaItem.Builder().setUri(track.uri).setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()
+            ).build())
+            active.prepare()
+            active.play()
+            nowTitle.text = track.title + " – תצוגה מקדימה"
+            nowArtist.text = track.artist
+            playButton.text = "Ⅱ"
+        } catch (_: Exception) {
+            isTrimPreview = false
+            Toast.makeText(this, "לא ניתן להשמיע תצוגה מקדימה", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showFullPlayer() {
+        val track = songs.getOrNull(current) ?: return
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(24), dp(28), dp(24), dp(18))
+            setBackgroundColor(bg)
+        }
+        val cover = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setImageResource(android.R.drawable.ic_media_play)
+            if (track.albumId > 0) try { setImageURI(artworkUri(track.albumId)) } catch (_: Exception) {}
+        }
+        content.addView(cover, LinearLayout.LayoutParams(dp(250), dp(250)))
+        content.addView(TextView(this).apply { text = track.title; setTextColor(white); textSize = 22f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(0, dp(25), 0, dp(6)) })
+        content.addView(TextView(this).apply { text = track.artist + " • " + track.album; setTextColor(Color.LTGRAY); textSize = 15f; gravity = Gravity.CENTER })
+        val seek = SeekBar(this).apply { max = 1000; progressTintList = android.content.res.ColorStateList.valueOf(green); thumbTintList = android.content.res.ColorStateList.valueOf(green) }
+        content.addView(seek, LinearLayout.LayoutParams(-1, dp(45)))
+        val times = TextView(this).apply { setTextColor(Color.LTGRAY); textSize = 12f }
+        content.addView(times)
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) { if (fromUser) player?.seekTo(track.duration * value / 1000L) }
+            override fun onStartTrackingTouch(bar: SeekBar?) {}
+            override fun onStopTrackingTouch(bar: SeekBar?) {}
+        })
+        val controls = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(18), 0, dp(18)) }
+        controls.addView(control("⏮") { moveTrack(-1) })
+        controls.addView(control("▶ / Ⅱ") { togglePlayback() })
+        controls.addView(control("⏭") { moveTrack(1) })
+        content.addView(controls)
+        val trimButton = tab("✂ חיתוך השיר") { showTrimDialog(track) }
+        content.addView(trimButton, LinearLayout.LayoutParams(-1, dp(48)))
+        val dialog = AlertDialog.Builder(this).setView(content).setNegativeButton("סגור", null).create()
+        val updater = object : Runnable {
+            override fun run() {
+                val position = player?.currentPosition ?: 0L
+                seek.progress = if (track.duration > 0) (position * 1000L / track.duration).toInt().coerceIn(0, 1000) else 0
+                times.text = "${timeText(position)} / ${timeText(track.duration)}"
+                if (dialog.isShowing) handler.postDelayed(this, 400)
+            }
+        }
+        dialog.setOnDismissListener { handler.removeCallbacks(updater) }
+        dialog.show()
+        dialog.window?.setLayout(-1, -1)
+        handler.post(updater)
+    }
+
+    private fun timeText(ms: Long) = String.format(Locale.getDefault(), "%d:%02d", ms / 60000, (ms / 1000) % 60)
 
     private fun showAbout() {
         AlertDialog.Builder(this)

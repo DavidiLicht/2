@@ -2,6 +2,7 @@ package com.davidilicht.nigun
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ContentUris
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -27,6 +28,8 @@ class MainActivity : Activity() {
     private var current = -1
     private var favoritesOnly = false
     private var query = ""
+    private val playlists = linkedMapOf<String, MutableSet<Long>>()
+    private var activePlaylist: String? = null
     private lateinit var rows: LinearLayout
     private lateinit var nowTitle: TextView
     private lateinit var nowArtist: TextView
@@ -47,6 +50,7 @@ class MainActivity : Activity() {
         window.statusBarColor = bg
         window.navigationBarColor = bg
         favorites.addAll(getSharedPreferences("nigun", MODE_PRIVATE).getStringSet("favorites", emptySet())!!.mapNotNull { it.toLongOrNull() })
+        loadPlaylists()
         buildUi()
         requestMusicPermissionOrScan()
     }
@@ -107,9 +111,10 @@ class MainActivity : Activity() {
         val tabs = LinearLayout(this).apply {
             setPadding(0, dp(10), 0, dp(10))
         }
-        tabs.addView(tab("כל השירים") { favoritesOnly = false; renderSongs() }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        tabs.addView(tab("♥  מועדפים") { favoritesOnly = true; renderSongs() }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        tabs.addView(tab("↻") { scanLibrary() }, LinearLayout.LayoutParams(dp(48), dp(42)))
+        tabs.addView(tab("כל השירים") { favoritesOnly = false; activePlaylist = null; renderSongs() }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        tabs.addView(tab("♥ מועדפים") { favoritesOnly = true; activePlaylist = null; renderSongs() }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        tabs.addView(tab("♫ רשימות") { showPlaylists() }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        tabs.addView(tab("↻") { scanLibrary() }, LinearLayout.LayoutParams(dp(42), dp(42)))
         root.addView(tabs)
 
         val scroll = ScrollView(this)
@@ -196,6 +201,7 @@ class MainActivity : Activity() {
         rows.removeAllViews()
         val visible = songs.filter {
             (!favoritesOnly || favorites.contains(it.id)) &&
+                (activePlaylist == null || playlists[activePlaylist]?.contains(it.id) == true) &&
                 (query.isBlank() || (it.title + " " + it.artist).contains(query, ignoreCase = true))
         }
         if (visible.isEmpty()) {
@@ -235,6 +241,13 @@ class MainActivity : Activity() {
                 maxLines = 1
             })
             row.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(TextView(this).apply {
+                text = "＋"
+                textSize = 20f
+                gravity = Gravity.CENTER
+                setTextColor(Color.LTGRAY)
+                setOnClickListener { addTrackToPlaylist(track) }
+            }, LinearLayout.LayoutParams(dp(38), dp(46)))
             row.addView(TextView(this).apply {
                 text = if (favorites.contains(track.id)) "♥" else "♡"
                 textSize = 23f
@@ -296,6 +309,59 @@ class MainActivity : Activity() {
         if (songs.isEmpty()) return
         val next = if (current < 0) 0 else (current + direction + songs.size) % songs.size
         playTrack(songs[next])
+    }
+
+    private fun loadPlaylists() {
+        try {
+            val json = org.json.JSONObject(getSharedPreferences("nigun", MODE_PRIVATE).getString("playlists_json", "{}") ?: "{}")
+            json.keys().forEach { name ->
+                val arr = json.getJSONArray(name)
+                playlists[name] = (0 until arr.length()).mapNotNull { arr.optLong(it).takeIf { id -> id > 0 } }.toMutableSet()
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun savePlaylists() {
+        val json = org.json.JSONObject()
+        playlists.forEach { (name, ids) -> json.put(name, org.json.JSONArray(ids.toList())) }
+        getSharedPreferences("nigun", MODE_PRIVATE).edit().putString("playlists_json", json.toString()).apply()
+    }
+
+    private fun showPlaylists() {
+        val names = playlists.keys.toList()
+        val choices = (listOf("＋ יצירת רשימה חדשה", "כל השירים") + names).toTypedArray()
+        AlertDialog.Builder(this).setTitle("הפלייליסטים שלי").setItems(choices) { _, which ->
+            when (which) {
+                0 -> createPlaylist()
+                1 -> { activePlaylist = null; favoritesOnly = false; renderSongs() }
+                else -> { activePlaylist = names[which - 2]; favoritesOnly = false; renderSongs() }
+            }
+        }.setNegativeButton("סגור", null).show()
+    }
+
+    private fun createPlaylist() {
+        val input = EditText(this).apply { hint = "שם הפלייליסט"; setSingleLine(true) }
+        AlertDialog.Builder(this).setTitle("פלייליסט חדש").setView(input)
+            .setPositiveButton("יצירה") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isNotEmpty() && !playlists.containsKey(name)) {
+                    playlists[name] = mutableSetOf()
+                    savePlaylists()
+                    activePlaylist = name
+                    favoritesOnly = false
+                    renderSongs()
+                }
+            }.setNegativeButton("ביטול", null).show()
+    }
+
+    private fun addTrackToPlaylist(track: Track) {
+        if (playlists.isEmpty()) { createPlaylist(); return }
+        val names = playlists.keys.toTypedArray()
+        AlertDialog.Builder(this).setTitle("הוסף לפלייליסט").setItems(names) { _, which ->
+            playlists[names[which]]?.add(track.id)
+            savePlaylists()
+            Toast.makeText(this, "נוסף ל־${names[which]}", Toast.LENGTH_SHORT).show()
+        }.setNegativeButton("ביטול", null).show()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

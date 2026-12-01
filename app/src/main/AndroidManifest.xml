@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <application
         android:theme="@android:style/Theme.Material.NoActionBar"
-        android:label="NIGUN"
+        android:label="הטופ שבמוזיקה" android:icon="@drawable/ic_launcher"
         android:allowBackup="true"
         android:supportsRtl="true">
         <activity

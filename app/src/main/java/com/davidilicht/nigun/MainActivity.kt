@@ -44,10 +44,10 @@ class MainActivity : Activity() {
     private lateinit var nowArtist: TextView
     private lateinit var playButton: TextView
 
-    private val bg = Color.rgb(13, 16, 22)
-    private val panel = Color.rgb(28, 34, 44)
-    private val green = Color.rgb(30, 215, 96)
-    private val white = Color.rgb(245, 247, 250)
+    private val bg = Color.WHITE
+    private val panel = Color.rgb(255, 242, 230)
+    private val green = Color.rgb(255, 145, 55)
+    private val white = Color.rgb(48, 43, 39)
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun shape(color: Int) = GradientDrawable().apply {
         setColor(color)
@@ -57,6 +57,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = bg
+        window.navigationBarColor = bg
+        if (Build.VERSION.SDK_INT >= 21) window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         window.navigationBarColor = bg
         favorites.addAll(getSharedPreferences("nigun", MODE_PRIVATE).getStringSet("favorites", emptySet())!!.mapNotNull { it.toLongOrNull() })
         loadPlaylists()
@@ -78,19 +80,26 @@ class MainActivity : Activity() {
         }
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         header.addView(TextView(this).apply {
-            text = "♫  NIGUN"
-            textSize = 28f
+            text = "♫  הטופ שבמוזיקה"
+            textSize = 25f
             setTextColor(green)
             typeface = Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(0, dp(48), 1f))
         header.addView(TextView(this).apply {
-            text = "● OFFLINE"
+            text = "⋯"
+            textSize = 27f
+            gravity = Gravity.CENTER
+            setTextColor(green)
+            setOnClickListener { showAbout() }
+        }, LinearLayout.LayoutParams(dp(42), dp(48)))
+        header.addView(TextView(this).apply {
+            text = "● אופליין"
             textSize = 11f
             setTextColor(green)
         })
         root.addView(header)
         root.addView(TextView(this).apply {
-            text = "המוזיקה שלך. בכל מקום."
+            text = "המוזיקה שלך. בדיוק כמו שאתה אוהב."
             textSize = 22f
             setTextColor(white)
             typeface = Typeface.DEFAULT_BOLD
@@ -287,7 +296,7 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(dp(42), dp(46)))
             row.setOnClickListener { playTrack(track) }
             rows.addView(row)
-            rows.addView(View(this).apply { setBackgroundColor(Color.rgb(42, 47, 56)) }, LinearLayout.LayoutParams(-1, dp(1)))
+            rows.addView(View(this).apply { setBackgroundColor(Color.rgb(246, 235, 225)) }, LinearLayout.LayoutParams(-1, dp(1)))
         }
     }
 
@@ -391,6 +400,36 @@ class MainActivity : Activity() {
         }.setNegativeButton("ביטול", null).show()
     }
 
+    private fun showAbout() {
+        AlertDialog.Builder(this)
+            .setTitle("נבנה על ידי בחור טוב")
+            .setMessage("הטופ שבמוזיקה\\nנגן מוזיקה מקומי\\nגרסה 3.0.0")
+            .setPositiveButton("סגור", null)
+            .setNeutralButton("טיימר שינה") { _, _ -> showSleepTimer() }
+            .show()
+    }
+
+    private fun showSleepTimer() {
+        val options = arrayOf("15 דקות", "30 דקות", "45 דקות", "60 דקות", "ביטול")
+        AlertDialog.Builder(this).setTitle("טיימר שינה").setItems(options) { _, which ->
+            handler.removeCallbacks(sleepStopper)
+            if (which < 4) {
+                sleepStopAt = System.currentTimeMillis() + listOf(15, 30, 45, 60)[which] * 60_000L
+                handler.postDelayed(sleepStopper, sleepStopAt - System.currentTimeMillis())
+                Toast.makeText(this, "טיימר השינה הופעל", Toast.LENGTH_SHORT).show()
+            } else {
+                sleepStopAt = 0L
+                Toast.makeText(this, "הטיימר בוטל", Toast.LENGTH_SHORT).show()
+            }
+        }.show()
+    }
+
+    private var sleepStopAt = 0L
+    private val sleepStopper = Runnable {
+        try { if (player?.isPlaying == true) player?.pause() } catch (_: Exception) {}
+        Toast.makeText(this, "טיימר השינה הסתיים", Toast.LENGTH_SHORT).show()
+    }
+
     private fun updateProgress() {
         val p = player ?: return
         try {
@@ -407,6 +446,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(progressUpdater)
+        handler.removeCallbacks(sleepStopper)
         player?.release()
         player = null
         super.onDestroy()

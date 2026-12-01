@@ -28,7 +28,7 @@ import android.widget.*
 import android.text.*
 import java.util.Locale
 
-data class Track(val id: Long, val title: String, val artist: String, val uri: Uri, val duration: Long)
+data class Track(val id: Long, val title: String, val artist: String, val uri: Uri, val duration: Long, val albumId: Long)
 
 class MainActivity : Activity() {
     private val songs = mutableListOf<Track>()
@@ -222,6 +222,7 @@ class MainActivity : Activity() {
         progressText = TextView(this).apply { textSize = 10f; setTextColor(Color.LTGRAY) }
         dock.addView(progressText)
         val controls = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        controls.addView(control("🎚") { showEqualizer() })
         controls.addView(control("⇄") { shuffle = !shuffle; Toast.makeText(this@MainActivity, if (shuffle) "ערבוב פעיל" else "ערבוב כבוי", Toast.LENGTH_SHORT).show() })
         controls.addView(control("⏮") { moveTrack(-1) })
         controls.addView(control("⏭") { moveTrack(1) })
@@ -229,6 +230,32 @@ class MainActivity : Activity() {
         dock.addView(controls)
         root.addView(dock, LinearLayout.LayoutParams(-1, dp(150)))
         setContentView(root)
+    }
+
+    private fun artworkUri(albumId: Long): Uri = ContentUris.withAppendedId(
+        Uri.parse("content://media/external/audio/albumart"), albumId
+    )
+
+    private fun showEqualizer() {
+        val service = PlaybackService.instance
+        if (service == null) {
+            Toast.makeText(this, "הפעל שיר תחילה כדי להפעיל אקולייזר", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val presets = service.equalizerPresetNames()
+        if (presets.isEmpty()) {
+            Toast.makeText(this, "האקולייזר אינו נתמך במכשיר הזה", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("אקולייזר")
+            .setItems(presets.toTypedArray()) { _, which ->
+                if (service.applyEqualizerPreset(which)) {
+                    Toast.makeText(this, "הוגדרה תבנית: ${presets[which]}", Toast.LENGTH_SHORT).show()
+                } else Toast.makeText(this, "לא ניתן להפעיל את התבנית", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("סגור", null)
+            .show()
     }
 
     private fun tab(label: String, action: () -> Unit) = TextView(this).apply {
@@ -252,7 +279,7 @@ class MainActivity : Activity() {
     private fun scanLibrary() {
         songs.clear()
         val collection = if (Build.VERSION.SDK_INT >= 29) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL) else MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        val columns = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DURATION)
+        val columns = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.ALBUM_ID)
         contentResolver.query(collection, columns, MediaStore.Audio.Media.IS_MUSIC + " != 0", null, MediaStore.Audio.Media.TITLE + " COLLATE NOCASE")?.use { cursor ->
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(0)
@@ -261,7 +288,8 @@ class MainActivity : Activity() {
                     cursor.getString(1)?.takeIf { it.isNotBlank() } ?: "ללא שם",
                     cursor.getString(2)?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "אמן לא ידוע",
                     ContentUris.withAppendedId(collection, id),
-                    cursor.getLong(3)
+                    cursor.getLong(3),
+                    cursor.getLong(4)
                 ))
             }
         }
@@ -351,6 +379,7 @@ class MainActivity : Activity() {
                 .setTitle(track.title)
                 .setArtist(track.artist)
                 .setDisplayTitle(track.title)
+                .setArtworkUri(artworkUri(track.albumId))
                 .build()
             active.setMediaItem(MediaItem.Builder().setUri(track.uri).setMediaMetadata(metadata).build())
             active.prepare()

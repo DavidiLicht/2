@@ -1,0 +1,20 @@
+{
+  "name": "תמצית הזבל — מעבדת הסירחון",
+  "short_name": "תמצית הזבל",
+  "description": "מעבדת סירחון דמיונית ומשעשעת",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0c100c",
+  "theme_color": "#10150f",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

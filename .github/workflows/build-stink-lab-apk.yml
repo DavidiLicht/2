@@ -1,0 +1,39 @@
+name: Build Stink Lab APK
+on:
+  push:
+    branches: [feature/stink-lab-app]
+    paths:
+      - 'stink-lab/**'
+      - 'android/**'
+      - '.github/workflows/build-stink-lab-apk.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Prepare offline app assets
+        run: |
+          mkdir -p android/app/src/main/assets
+          cp -R stink-lab/. android/app/src/main/assets/
+          sed -i '/@import url(/d' android/app/src/main/assets/index.html
+      - name: Build debug APK
+        working-directory: android
+        run: gradle --no-daemon assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: tatzit-hazebel-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
